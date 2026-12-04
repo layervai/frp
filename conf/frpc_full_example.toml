@@ -360,6 +360,8 @@ customDomains = ["test.yourdomain.com"]
 [proxies.plugin]
 type = "http2https"
 localAddr = "127.0.0.1:443"
+verifyServerCertificate = true
+# trustedCaFile = "./origin-ca.pem"  # Supply a private CA instead of system roots.
 hostHeaderRewrite = "127.0.0.1"
 requestHeaders.set.x-from-where = "frp"
 

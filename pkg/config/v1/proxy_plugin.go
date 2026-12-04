@@ -81,10 +81,12 @@ func (c *TypedClientPluginOptions) MarshalJSON() ([]byte, error) {
 }
 
 type HTTP2HTTPSPluginOptions struct {
-	Type              string           `json:"type,omitempty"`
-	LocalAddr         string           `json:"localAddr,omitempty"`
-	HostHeaderRewrite string           `json:"hostHeaderRewrite,omitempty"`
-	RequestHeaders    HeaderOperations `json:"requestHeaders,omitempty"`
+	Type                    string           `json:"type,omitempty"`
+	LocalAddr               string           `json:"localAddr,omitempty"`
+	HostHeaderRewrite       string           `json:"hostHeaderRewrite,omitempty"`
+	RequestHeaders          HeaderOperations `json:"requestHeaders,omitempty"`
+	VerifyServerCertificate bool             `json:"verifyServerCertificate,omitempty"`
+	TrustedCaFile           string           `json:"trustedCaFile,omitempty"`
 }
 
 func (o *HTTP2HTTPSPluginOptions) Complete() {}

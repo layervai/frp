@@ -17,11 +17,12 @@
 package client
 
 import (
-	"crypto/tls"
+	"fmt"
 	"net/http"
 	"net/http/httputil"
 
 	v1 "github.com/fatedier/frp/pkg/config/v1"
+	"github.com/fatedier/frp/pkg/transport"
 )
 
 func init() {
@@ -41,9 +42,14 @@ func NewHTTP2HTTPSPlugin(_ PluginContext, options v1.ClientPluginOptions) (Plugi
 		opts: opts,
 	}
 
-	tr := &http.Transport{
-		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+	tlsConfig, err := transport.NewClientTLSConfig("", "", opts.TrustedCaFile, "")
+	if err != nil {
+		return nil, fmt.Errorf("configure HTTPS origin trust: %w", err)
 	}
+	if opts.VerifyServerCertificate {
+		tlsConfig.InsecureSkipVerify = false
+	}
+	tr := &http.Transport{TLSClientConfig: tlsConfig}
 
 	rp := newHTTPBridgeReverseProxy(
 		func(r *httputil.ProxyRequest) {
