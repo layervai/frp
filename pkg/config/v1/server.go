@@ -15,7 +15,6 @@
 package v1
 
 import (
-	"errors"
 	"github.com/samber/lo"
 
 	"github.com/fatedier/frp/pkg/config/types"
@@ -106,14 +105,6 @@ type ServerConfig struct {
 	AllowPorts []types.PortsRange `json:"allowPorts,omitempty"`
 
 	HTTPPlugins []HTTPPluginOptions `json:"httpPlugins,omitempty"`
-}
-
-// ValidateVhostHTTPTLS checks the prerequisites for the terminated TLS listener.
-func (c *ServerConfig) ValidateVhostHTTPTLS() error {
-	if c.VhostHTTPTLSPort > 0 && (c.VhostHTTPPort == 0 || c.Transport.TLS.CertFile == "" || c.Transport.TLS.KeyFile == "") {
-		return errors.New("vhostHTTPTLSPort requires vhostHTTPPort and a configured TLS certificate and key")
-	}
-	return nil
 }
 
 func (c *ServerConfig) Complete() error {

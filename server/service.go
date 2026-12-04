@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	stdlog "log"
 	"net"
 	"net/http"
 	"os"
@@ -138,7 +139,7 @@ type Service struct {
 }
 
 func NewService(cfg *v1.ServerConfig) (*Service, error) {
-	if err := cfg.ValidateVhostHTTPTLS(); err != nil {
+	if err := validation.ValidateVhostHTTPTLS(cfg); err != nil {
 		return nil, err
 	}
 	tlsConfig, err := transport.NewServerTLSConfig(
@@ -378,6 +379,7 @@ func NewService(cfg *v1.ServerConfig) (*Service, error) {
 		server := &http.Server{
 			Handler:           svr.rc.HTTPReverseProxy,
 			ReadHeaderTimeout: 60 * time.Second,
+			ErrorLog:          stdlog.New(log.NewWriteLogger(log.DebugLevel, 2), "", 0),
 			TLSConfig: &tls.Config{
 				Certificates:     tlsConfig.Certificates,
 				MinVersion:       tls.VersionTLS13,
