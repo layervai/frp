@@ -51,6 +51,8 @@ func (v *ConfigValidator) ValidateServerConfig(c *v1.ServerConfig) (Warning, err
 	errs = AppendError(errs, ValidatePort(c.KCPBindPort, "kcpBindPort"))
 	errs = AppendError(errs, ValidatePort(c.QUICBindPort, "quicBindPort"))
 	errs = AppendError(errs, ValidatePort(c.VhostHTTPPort, "vhostHTTPPort"))
+	errs = AppendError(errs, ValidatePort(c.VhostHTTPTLSPort, "vhostHTTPTLSPort"))
+	errs = AppendError(errs, ValidateVhostHTTPTLS(c))
 	errs = AppendError(errs, ValidatePort(c.VhostHTTPSPort, "vhostHTTPSPort"))
 	errs = AppendError(errs, ValidatePort(c.TCPMuxHTTPConnectPort, "tcpMuxHTTPConnectPort"))
 	if c.Transport.MaxPoolCount < 0 {
@@ -88,4 +90,12 @@ func (v *ConfigValidator) ValidateServerConfig(c *v1.ServerConfig) (Warning, err
 		}
 	}
 	return warnings, errs
+}
+
+// ValidateVhostHTTPTLS checks the prerequisites for the terminated TLS listener.
+func ValidateVhostHTTPTLS(c *v1.ServerConfig) error {
+	if c.VhostHTTPTLSPort > 0 && (c.VhostHTTPPort == 0 || c.Transport.TLS.CertFile == "" || c.Transport.TLS.KeyFile == "") {
+		return fmt.Errorf("vhostHTTPTLSPort requires vhostHTTPPort and a configured TLS certificate and key")
+	}
+	return nil
 }

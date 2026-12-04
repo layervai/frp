@@ -51,6 +51,11 @@ transport.tls.force = false
 # Note: http port and https port can be same with bindPort
 vhostHTTPPort = 80
 vhostHTTPSPort = 443
+# Optional separate TLS 1.3 listener for the HTTP virtual hosts. It requires
+# X25519MLKEM768 and the configured transport TLS certificate and key.
+# It binds to proxyBindAddr. The client CA applies to FRP control connections.
+# Restrict network access to trusted ingress.
+# vhostHTTPTLSPort = 8443
 
 # Response header timeout(seconds) for vhost http server, default is 60s
 # vhostHTTPTimeout = 60

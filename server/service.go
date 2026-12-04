@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	stdlog "log"
 	"net"
 	"net/http"
 	"os"
@@ -113,7 +114,8 @@ type Service struct {
 	pluginManager *plugin.Manager
 
 	// HTTP vhost router
-	httpVhostRouter *vhost.Routers
+	httpVhostRouter  *vhost.Routers
+	httpVhostServers []*http.Server
 
 	// All resource managers and controllers
 	rc *controller.ResourceController
@@ -137,6 +139,9 @@ type Service struct {
 }
 
 func NewService(cfg *v1.ServerConfig) (*Service, error) {
+	if err := validation.ValidateVhostHTTPTLS(cfg); err != nil {
+		return nil, err
+	}
 	tlsConfig, err := transport.NewServerTLSConfig(
 		cfg.Transport.TLS.CertFile,
 		cfg.Transport.TLS.KeyFile,
@@ -323,6 +328,7 @@ func NewService(cfg *v1.ServerConfig) (*Service, error) {
 		go func() {
 			_ = server.Serve(l)
 		}()
+		svr.httpVhostServers = append(svr.httpVhostServers, server)
 		log.Infof("http service listen on %s", address)
 	}
 
@@ -361,6 +367,33 @@ func NewService(cfg *v1.ServerConfig) (*Service, error) {
 		return nil, fmt.Errorf("create nat hole controller error, %v", err)
 	}
 	svr.rc.NatHoleController = nc
+
+	// Terminate TLS for trusted ingress on a separate HTTP vhost listener.
+	if cfg.VhostHTTPTLSPort > 0 {
+		addr := net.JoinHostPort(cfg.ProxyBindAddr, strconv.Itoa(cfg.VhostHTTPTLSPort))
+		listener, err := net.Listen("tcp", addr)
+		if err != nil {
+			_ = svr.Close()
+			return nil, fmt.Errorf("listen for terminated HTTP vhosts on %s: %w", addr, err)
+		}
+		server := &http.Server{
+			Handler:           svr.rc.HTTPReverseProxy,
+			ReadHeaderTimeout: 60 * time.Second,
+			ErrorLog:          stdlog.New(log.NewWriteLogger(log.DebugLevel, 2), "", 0),
+			TLSConfig: &tls.Config{
+				Certificates:     tlsConfig.Certificates,
+				MinVersion:       tls.VersionTLS13,
+				CurvePreferences: []tls.CurveID{tls.X25519MLKEM768},
+			},
+		}
+		svr.httpVhostServers = append(svr.httpVhostServers, server)
+		go func() {
+			if err := server.ServeTLS(listener, "", ""); !errors.Is(err, http.ErrServerClosed) {
+				log.Warnf("terminated HTTP vhost listener on %s stopped: %v", addr, err)
+			}
+		}()
+		log.Infof("terminated HTTP vhost listener on %s", addr)
+	}
 	return svr, nil
 }
 
@@ -426,6 +459,9 @@ func (svr *Service) Run(ctx context.Context) {
 }
 
 func (svr *Service) Close() error {
+	for _, server := range svr.httpVhostServers {
+		_ = server.Close()
+	}
 	if svr.kcpListener != nil {
 		svr.kcpListener.Close()
 	}
