@@ -375,6 +375,7 @@ func NewService(cfg *v1.ServerConfig) (*Service, error) {
 		}
 		vhostTLS := tlsConfig.Clone()
 		vhostTLS.MinVersion = tls.VersionTLS13
+		vhostTLS.CurvePreferences = []tls.CurveID{tls.X25519MLKEM768}
 		server := &http.Server{
 			Handler:           svr.rc.HTTPReverseProxy,
 			ReadHeaderTimeout: 60 * time.Second,

@@ -102,6 +102,13 @@ func TestHTTPVhostTerminatedTLS(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+
+	classicalOnly := transport.Clone()
+	classicalOnly.TLSClientConfig.CurvePreferences = []tls.CurveID{tls.X25519}
+	defer classicalOnly.CloseIdleConnections()
+	classicalClient := &http.Client{Transport: classicalOnly, Timeout: 5 * time.Second}
+	_, err = classicalClient.Get(fmt.Sprintf("https://127.0.0.1:%d/data", cfg.VhostHTTPTLSPort))
+	require.Error(t, err)
 }
 
 func testVhostPorts(t *testing.T) (int, int, int) {
