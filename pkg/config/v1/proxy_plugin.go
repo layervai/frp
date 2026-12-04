@@ -86,7 +86,9 @@ type HTTP2HTTPSPluginOptions struct {
 	HostHeaderRewrite       string           `json:"hostHeaderRewrite,omitempty"`
 	RequestHeaders          HeaderOperations `json:"requestHeaders,omitempty"`
 	VerifyServerCertificate bool             `json:"verifyServerCertificate,omitempty"`
-	TrustedCaFile           string           `json:"trustedCaFile,omitempty"`
+	// Either an explicit trust root or a certificate name enables verification.
+	TrustedCaFile string `json:"trustedCaFile,omitempty"`
+	ServerName    string `json:"serverName,omitempty"`
 }
 
 func (o *HTTP2HTTPSPluginOptions) Complete() {}

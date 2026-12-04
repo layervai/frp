@@ -42,11 +42,11 @@ func NewHTTP2HTTPSPlugin(_ PluginContext, options v1.ClientPluginOptions) (Plugi
 		opts: opts,
 	}
 
-	tlsConfig, err := transport.NewClientTLSConfig("", "", opts.TrustedCaFile, "")
+	tlsConfig, err := transport.NewClientTLSConfig("", "", opts.TrustedCaFile, opts.ServerName)
 	if err != nil {
 		return nil, fmt.Errorf("configure HTTPS origin trust: %w", err)
 	}
-	if opts.VerifyServerCertificate {
+	if opts.VerifyServerCertificate || opts.ServerName != "" {
 		tlsConfig.InsecureSkipVerify = false
 	}
 	tr := &http.Transport{TLSClientConfig: tlsConfig}

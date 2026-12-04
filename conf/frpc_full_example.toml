@@ -361,8 +361,9 @@ customDomains = ["test.yourdomain.com"]
 type = "http2https"
 localAddr = "127.0.0.1:443"
 verifyServerCertificate = true
-# trustedCaFile = "./origin-ca.pem"  # Supply a private CA instead of system roots.
-hostHeaderRewrite = "127.0.0.1"
+serverName = "origin.yourdomain.com"
+# trustedCaFile = "./origin-ca.pem"  # Use a private CA and require verification.
+hostHeaderRewrite = "origin.yourdomain.com"
 requestHeaders.set.x-from-where = "frp"
 
 [[proxies]]

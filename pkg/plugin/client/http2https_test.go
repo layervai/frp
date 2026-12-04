@@ -34,6 +34,7 @@ func TestHTTP2HTTPSOriginVerification(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
+		w.Header().Set("Test-SNI", r.TLS.ServerName)
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer origin.Close()
@@ -45,18 +46,21 @@ func TestHTTP2HTTPSOriginVerification(t *testing.T) {
 	}
 	addr := origin.Listener.Addr().String()
 	for _, tc := range []struct {
-		name, addr, ca string
-		verify         bool
-		wantStatus     int
+		name, addr, ca, tlsName string
+		verify                  bool
+		wantStatus              int
 	}{
-		{"trusted origin", addr, ca, true, http.StatusNoContent},
-		{"unknown origin", addr, "", true, http.StatusBadGateway},
-		{"wrong name", strings.Replace(addr, "127.0.0.1", "localhost", 1), ca, true, http.StatusBadGateway},
-		{"legacy", addr, "", false, http.StatusNoContent},
+		{"trusted origin", addr, ca, "", true, http.StatusNoContent},
+		{"unknown origin", addr, "", "", true, http.StatusBadGateway},
+		{"wrong name", strings.Replace(addr, "127.0.0.1", "localhost", 1), ca, "", true, http.StatusBadGateway},
+		{"private CA implies verification", strings.Replace(addr, "127.0.0.1", "localhost", 1), ca, "", false, http.StatusBadGateway},
+		{"explicit SNI on an IP dial", addr, ca, "example.com", true, http.StatusNoContent},
+		{"explicit name implies verification with system CAs", addr, "", "example.com", false, http.StatusBadGateway},
+		{"legacy", addr, "", "", false, http.StatusNoContent},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			plugin, err := NewHTTP2HTTPSPlugin(PluginContext{}, &v1.HTTP2HTTPSPluginOptions{
-				LocalAddr: tc.addr, VerifyServerCertificate: tc.verify, TrustedCaFile: tc.ca,
+				LocalAddr: tc.addr, VerifyServerCertificate: tc.verify, TrustedCaFile: tc.ca, ServerName: tc.tlsName,
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -68,6 +72,14 @@ func TestHTTP2HTTPSOriginVerification(t *testing.T) {
 			if response.Code != tc.wantStatus {
 				t.Fatalf("response status = %d, want %d", response.Code, tc.wantStatus)
 			}
+			if response.Code == http.StatusNoContent && response.Header().Get("Test-SNI") != tc.tlsName {
+				t.Fatalf("origin SNI = %q, want %q", response.Header().Get("Test-SNI"), tc.tlsName)
+			}
 		})
+	}
+	if _, err := NewHTTP2HTTPSPlugin(PluginContext{}, &v1.HTTP2HTTPSPluginOptions{
+		LocalAddr: addr, TrustedCaFile: filepath.Join(t.TempDir(), "absent.pem"),
+	}); err == nil {
+		t.Fatal("the plugin accepted a missing CA file")
 	}
 }
