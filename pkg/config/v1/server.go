@@ -15,6 +15,7 @@
 package v1
 
 import (
+	"errors"
 	"github.com/samber/lo"
 
 	"github.com/fatedier/frp/pkg/config/types"
@@ -45,7 +46,8 @@ type ServerConfig struct {
 	// requests.
 	VhostHTTPPort int `json:"vhostHTTPPort,omitempty"`
 	// VhostHTTPTLSPort optionally serves the same HTTP routes over terminated TLS.
-	// This is separate from HTTPS virtual hosts, which pass TLS through.
+	// It uses ProxyBindAddr and the transport certificate. Restrict network access
+	// to trusted ingress. The configured client CA applies to FRP control connections.
 	VhostHTTPTLSPort int `json:"vhostHTTPTLSPort,omitempty"`
 	// VhostHTTPTimeout specifies the response header timeout for the Vhost
 	// HTTP server, in seconds. By default, this value is 60.
@@ -104,6 +106,14 @@ type ServerConfig struct {
 	AllowPorts []types.PortsRange `json:"allowPorts,omitempty"`
 
 	HTTPPlugins []HTTPPluginOptions `json:"httpPlugins,omitempty"`
+}
+
+// ValidateVhostHTTPTLS checks the prerequisites for the terminated TLS listener.
+func (c *ServerConfig) ValidateVhostHTTPTLS() error {
+	if c.VhostHTTPTLSPort > 0 && (c.VhostHTTPPort == 0 || c.Transport.TLS.CertFile == "" || c.Transport.TLS.KeyFile == "") {
+		return errors.New("vhostHTTPTLSPort requires vhostHTTPPort and a configured TLS certificate and key")
+	}
+	return nil
 }
 
 func (c *ServerConfig) Complete() error {

@@ -138,8 +138,8 @@ type Service struct {
 }
 
 func NewService(cfg *v1.ServerConfig) (*Service, error) {
-	if cfg.VhostHTTPTLSPort > 0 && (cfg.VhostHTTPPort == 0 || cfg.Transport.TLS.CertFile == "" || cfg.Transport.TLS.KeyFile == "") {
-		return nil, errors.New("vhostHTTPTLSPort requires vhostHTTPPort and a configured TLS certificate and key")
+	if err := cfg.ValidateVhostHTTPTLS(); err != nil {
+		return nil, err
 	}
 	tlsConfig, err := transport.NewServerTLSConfig(
 		cfg.Transport.TLS.CertFile,
@@ -366,6 +366,8 @@ func NewService(cfg *v1.ServerConfig) (*Service, error) {
 		return nil, fmt.Errorf("create nat hole controller error, %v", err)
 	}
 	svr.rc.NatHoleController = nc
+
+	// Terminate TLS for trusted ingress on a separate HTTP vhost listener.
 	if cfg.VhostHTTPTLSPort > 0 {
 		addr := net.JoinHostPort(cfg.ProxyBindAddr, strconv.Itoa(cfg.VhostHTTPTLSPort))
 		listener, err := net.Listen("tcp", addr)
@@ -373,16 +375,18 @@ func NewService(cfg *v1.ServerConfig) (*Service, error) {
 			_ = svr.Close()
 			return nil, fmt.Errorf("listen for terminated HTTP vhosts on %s: %w", addr, err)
 		}
-		vhostTLS := tlsConfig.Clone()
-		vhostTLS.MinVersion = tls.VersionTLS13
-		vhostTLS.CurvePreferences = []tls.CurveID{tls.X25519MLKEM768}
 		server := &http.Server{
 			Handler:           svr.rc.HTTPReverseProxy,
 			ReadHeaderTimeout: 60 * time.Second,
+			TLSConfig: &tls.Config{
+				Certificates:     tlsConfig.Certificates,
+				MinVersion:       tls.VersionTLS13,
+				CurvePreferences: []tls.CurveID{tls.X25519MLKEM768},
+			},
 		}
 		svr.httpVhostServers = append(svr.httpVhostServers, server)
 		go func() {
-			if err := server.Serve(tls.NewListener(listener, vhostTLS)); !errors.Is(err, http.ErrServerClosed) {
+			if err := server.ServeTLS(listener, "", ""); !errors.Is(err, http.ErrServerClosed) {
 				log.Warnf("terminated HTTP vhost listener on %s stopped: %v", addr, err)
 			}
 		}()

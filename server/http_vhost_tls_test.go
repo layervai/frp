@@ -52,6 +52,7 @@ func TestHTTPVhostTerminatedTLS(t *testing.T) {
 	dir := t.TempDir()
 	cfg.Transport.TLS.CertFile = filepath.Join(dir, "cert.pem")
 	cfg.Transport.TLS.KeyFile = filepath.Join(dir, "key.pem")
+	cfg.Transport.TLS.TrustedCaFile = cfg.Transport.TLS.CertFile
 	require.NoError(t, os.WriteFile(cfg.Transport.TLS.CertFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: backend.Certificate().Raw}), 0o600))
 	require.NoError(t, os.WriteFile(cfg.Transport.TLS.KeyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}), 0o600))
 	origin := httptest.NewServer(backend.Config.Handler)
@@ -69,9 +70,12 @@ func TestHTTPVhostTerminatedTLS(t *testing.T) {
 
 	roots := x509.NewCertPool()
 	roots.AddCert(backend.Certificate())
-	transport := &http.Transport{TLSClientConfig: &tls.Config{
-		RootCAs: roots, ServerName: "example.com", CurvePreferences: []tls.CurveID{tls.X25519MLKEM768},
-	}}
+	transport := &http.Transport{
+		ForceAttemptHTTP2: true,
+		TLSClientConfig: &tls.Config{
+			RootCAs: roots, ServerName: "example.com", CurvePreferences: []tls.CurveID{tls.X25519MLKEM768},
+		},
+	}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 5 * time.Second}
 
@@ -95,6 +99,7 @@ func TestHTTPVhostTerminatedTLS(t *testing.T) {
 			require.NotNil(t, resp.TLS)
 			require.Equal(t, tls.X25519MLKEM768, resp.TLS.CurveID)
 			require.NotEmpty(t, resp.TLS.VerifiedChains)
+			require.Equal(t, 2, resp.ProtoMajor)
 		}
 	}
 
@@ -108,7 +113,7 @@ func TestHTTPVhostTerminatedTLS(t *testing.T) {
 	defer classicalOnly.CloseIdleConnections()
 	classicalClient := &http.Client{Transport: classicalOnly, Timeout: 5 * time.Second}
 	_, err = classicalClient.Get(fmt.Sprintf("https://127.0.0.1:%d/data", cfg.VhostHTTPTLSPort))
-	require.Error(t, err)
+	require.ErrorContains(t, err, "handshake failure")
 }
 
 func testVhostPorts(t *testing.T) (int, int, int) {
