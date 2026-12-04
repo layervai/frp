@@ -138,6 +138,9 @@ func (c *defaultConnectorImpl) Open() error {
 		if err != nil {
 			return err
 		}
+		state := conn.ConnectionState().TLS
+		xl.Debugf("tunnel TLS negotiated: protocol=quic version=%s group=%s server_verified=%t",
+			tls.VersionName(state.Version), state.CurveID, len(state.VerifiedChains) != 0)
 		c.quicConn = conn
 		return nil
 	}
@@ -216,6 +219,12 @@ func (c *defaultConnectorImpl) realConnect() (net.Conn, error) {
 		}
 		if c.cfg.Transport.TLS.VerifyServerCertificate {
 			tlsConfig.InsecureSkipVerify = false
+		}
+		tlsConfig.VerifyConnection = func(state tls.ConnectionState) error {
+			// TLS is lazy for TCP. This callback reports the parameters before Finished.
+			xl.Debugf("tunnel TLS negotiated: protocol=%s version=%s group=%s server_verified=%t",
+				c.cfg.Transport.Protocol, tls.VersionName(state.Version), state.CurveID, len(state.VerifiedChains) != 0)
+			return nil
 		}
 	}
 
