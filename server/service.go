@@ -113,7 +113,8 @@ type Service struct {
 	pluginManager *plugin.Manager
 
 	// HTTP vhost router
-	httpVhostRouter *vhost.Routers
+	httpVhostRouter  *vhost.Routers
+	httpVhostServers []*http.Server
 
 	// All resource managers and controllers
 	rc *controller.ResourceController
@@ -137,6 +138,9 @@ type Service struct {
 }
 
 func NewService(cfg *v1.ServerConfig) (*Service, error) {
+	if cfg.VhostHTTPTLSPort > 0 && (cfg.VhostHTTPPort == 0 || cfg.Transport.TLS.CertFile == "" || cfg.Transport.TLS.KeyFile == "") {
+		return nil, errors.New("vhostHTTPTLSPort requires vhostHTTPPort and a configured TLS certificate and key")
+	}
 	tlsConfig, err := transport.NewServerTLSConfig(
 		cfg.Transport.TLS.CertFile,
 		cfg.Transport.TLS.KeyFile,
@@ -323,6 +327,7 @@ func NewService(cfg *v1.ServerConfig) (*Service, error) {
 		go func() {
 			_ = server.Serve(l)
 		}()
+		svr.httpVhostServers = append(svr.httpVhostServers, server)
 		log.Infof("http service listen on %s", address)
 	}
 
@@ -361,6 +366,27 @@ func NewService(cfg *v1.ServerConfig) (*Service, error) {
 		return nil, fmt.Errorf("create nat hole controller error, %v", err)
 	}
 	svr.rc.NatHoleController = nc
+	if cfg.VhostHTTPTLSPort > 0 {
+		addr := net.JoinHostPort(cfg.ProxyBindAddr, strconv.Itoa(cfg.VhostHTTPTLSPort))
+		listener, err := net.Listen("tcp", addr)
+		if err != nil {
+			_ = svr.Close()
+			return nil, fmt.Errorf("listen for terminated HTTP vhosts on %s: %w", addr, err)
+		}
+		vhostTLS := tlsConfig.Clone()
+		vhostTLS.MinVersion = tls.VersionTLS13
+		server := &http.Server{
+			Handler:           svr.rc.HTTPReverseProxy,
+			ReadHeaderTimeout: 60 * time.Second,
+		}
+		svr.httpVhostServers = append(svr.httpVhostServers, server)
+		go func() {
+			if err := server.Serve(tls.NewListener(listener, vhostTLS)); !errors.Is(err, http.ErrServerClosed) {
+				log.Warnf("terminated HTTP vhost listener on %s stopped: %v", addr, err)
+			}
+		}()
+		log.Infof("terminated HTTP vhost listener on %s", addr)
+	}
 	return svr, nil
 }
 
@@ -426,6 +452,9 @@ func (svr *Service) Run(ctx context.Context) {
 }
 
 func (svr *Service) Close() error {
+	for _, server := range svr.httpVhostServers {
+		_ = server.Close()
+	}
 	if svr.kcpListener != nil {
 		svr.kcpListener.Close()
 	}
