@@ -1,6 +1,7 @@
 package client
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/pem"
@@ -14,14 +15,19 @@ import (
 	"testing"
 	"time"
 
+	goliblog "github.com/fatedier/golib/log"
 	"github.com/quic-go/quic-go"
 
 	v1 "github.com/fatedier/frp/pkg/config/v1"
+	frplog "github.com/fatedier/frp/pkg/util/log"
 )
 
 func TestConnectorCertificateVerification(t *testing.T) {
 	t.Setenv("http_proxy", "")
-	server := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	t.Setenv("GODEBUG", "tlsmlkem=1")
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	server.TLS = &tls.Config{MinVersion: tls.VersionTLS13, CurvePreferences: []tls.CurveID{tls.X25519MLKEM768}}
+	server.StartTLS()
 	defer server.Close()
 	host, port, err := net.SplitHostPort(server.Listener.Addr().String())
 	if err != nil {
@@ -42,6 +48,7 @@ func TestConnectorCertificateVerification(t *testing.T) {
 		{"custom root always verifies", ca, "wrong.example", false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			output := captureTunnelTLSLog(t)
 			cfg := &v1.ClientCommonConfig{ServerAddr: host}
 			cfg.ServerPort, _ = strconv.Atoi(port)
 			if err := cfg.Complete(); err != nil {
@@ -60,14 +67,25 @@ func TestConnectorCertificateVerification(t *testing.T) {
 			if (err != nil) != tc.wantError {
 				t.Fatalf("connection error = %v, want error %v", err, tc.wantError)
 			}
+			negotiated := strings.Contains(output.String(), "group=X25519MLKEM768")
+			verified := strings.Contains(output.String(), "server_verified=true")
+			if negotiated == tc.wantError || verified != (tc.ca != "" && !tc.wantError) {
+				t.Fatalf("unexpected TLS negotiation log: %s", output.String())
+			}
 		})
 	}
 }
 
 func TestQUICCertificateVerification(t *testing.T) {
+	t.Setenv("GODEBUG", "tlsmlkem=1")
+	output := captureTunnelTLSLog(t)
 	certificate := httptest.NewTLSServer(http.NotFoundHandler())
 	defer certificate.Close()
-	listener, err := quic.ListenAddr("127.0.0.1:0", &tls.Config{Certificates: certificate.TLS.Certificates, NextProtos: []string{"frp"}}, nil)
+	listener, err := quic.ListenAddr("127.0.0.1:0", &tls.Config{
+		Certificates:     certificate.TLS.Certificates,
+		NextProtos:       []string{"frp"},
+		CurvePreferences: []tls.CurveID{tls.X25519MLKEM768},
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,6 +104,7 @@ func TestQUICCertificateVerification(t *testing.T) {
 	}
 	for _, caFile := range []string{"", ca} {
 		for _, enabled := range []bool{false, true} {
+			output.Reset()
 			cfg := &v1.ClientCommonConfig{ServerAddr: "127.0.0.1", ServerPort: listener.Addr().(*net.UDPAddr).Port}
 			cfg.Transport.Protocol = "quic"
 			cfg.Transport.TLS.Enable = &enabled
@@ -107,8 +126,21 @@ func TestQUICCertificateVerification(t *testing.T) {
 			} else if err == nil || !strings.Contains(err.Error(), "unknown authority") {
 				t.Fatalf("QUIC error with TLS.Enable=%t: %v; want unknown authority", enabled, err)
 			}
+			negotiated := strings.Contains(output.String(), "protocol=quic version=TLS 1.3 group=X25519MLKEM768 server_verified=true")
+			if negotiated != (caFile != "") {
+				t.Fatalf("unexpected QUIC TLS negotiation log: %s", output.String())
+			}
 		}
 	}
+}
+
+func captureTunnelTLSLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	output := new(bytes.Buffer)
+	oldLogger := frplog.Logger
+	frplog.Logger = goliblog.New(goliblog.WithLevel(goliblog.DebugLevel), goliblog.WithOutput(output))
+	t.Cleanup(func() { frplog.Logger = oldLogger })
+	return output
 }
 
 func TestCertificateVerificationRejectsPlaintext(t *testing.T) {
