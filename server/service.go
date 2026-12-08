@@ -149,6 +149,14 @@ func NewService(cfg *v1.ServerConfig) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	vhostTLSCertificates := tlsConfig.Certificates
+	if cfg.VhostHTTPTLSCertFile != "" {
+		cert, err := tls.LoadX509KeyPair(cfg.VhostHTTPTLSCertFile, cfg.VhostHTTPTLSKeyFile)
+		if err != nil {
+			return nil, fmt.Errorf("load HTTP vhost TLS certificate: %w", err)
+		}
+		vhostTLSCertificates = []tls.Certificate{cert}
+	}
 
 	var webServer *httppkg.Server
 	if cfg.WebServer.Port > 0 {
@@ -381,7 +389,7 @@ func NewService(cfg *v1.ServerConfig) (*Service, error) {
 			ReadHeaderTimeout: 60 * time.Second,
 			ErrorLog:          stdlog.New(log.NewWriteLogger(log.DebugLevel, 2), "", 0),
 			TLSConfig: &tls.Config{
-				Certificates:     tlsConfig.Certificates,
+				Certificates:     vhostTLSCertificates,
 				MinVersion:       tls.VersionTLS13,
 				CurvePreferences: []tls.CurveID{tls.X25519MLKEM768},
 			},

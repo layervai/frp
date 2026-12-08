@@ -35,6 +35,16 @@ import (
 )
 
 func TestHTTPVhostTerminatedTLS(t *testing.T) {
+	t.Run("uses transport certificate by default", func(t *testing.T) {
+		testHTTPVhostTerminatedTLS(t, false)
+	})
+	t.Run("uses a separate certificate when configured", func(t *testing.T) {
+		testHTTPVhostTerminatedTLS(t, true)
+	})
+}
+
+func testHTTPVhostTerminatedTLS(t *testing.T, dedicatedCertificate bool) {
+	t.Helper()
 	t.Setenv("GODEBUG", "tlsmlkem=1")
 	cfg := &v1.ServerConfig{BindAddr: "127.0.0.1"}
 	cfg.BindPort, cfg.VhostHTTPPort, cfg.VhostHTTPTLSPort = testVhostPorts(t)
@@ -50,17 +60,28 @@ func TestHTTPVhostTerminatedTLS(t *testing.T) {
 	key, err := x509.MarshalPKCS8PrivateKey(backend.TLS.Certificates[0].PrivateKey)
 	require.NoError(t, err)
 	dir := t.TempDir()
-	cfg.Transport.TLS.CertFile = filepath.Join(dir, "cert.pem")
-	cfg.Transport.TLS.KeyFile = filepath.Join(dir, "key.pem")
-	cfg.Transport.TLS.TrustedCaFile = cfg.Transport.TLS.CertFile
-	require.NoError(t, os.WriteFile(cfg.Transport.TLS.CertFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: backend.Certificate().Raw}), 0o600))
-	require.NoError(t, os.WriteFile(cfg.Transport.TLS.KeyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}), 0o600))
+	certFile, keyFile := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+	require.NoError(t, os.WriteFile(certFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: backend.Certificate().Raw}), 0o600))
+	require.NoError(t, os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}), 0o600))
+	if dedicatedCertificate {
+		cfg.VhostHTTPTLSCertFile = certFile
+		_, err := NewService(cfg)
+		require.ErrorContains(t, err, "must be set together")
+		cfg.VhostHTTPTLSKeyFile = keyFile
+	} else {
+		cfg.Transport.TLS.CertFile = certFile
+		cfg.Transport.TLS.KeyFile = keyFile
+		cfg.Transport.TLS.TrustedCaFile = certFile
+	}
 	origin := httptest.NewServer(backend.Config.Handler)
 	defer origin.Close()
 
 	srv, err := NewService(cfg)
 	require.NoError(t, err)
 	defer srv.Close()
+	if dedicatedCertificate {
+		require.NotEqual(t, backend.Certificate().Raw, srv.tlsConfig.Certificates[0].Certificate[0])
+	}
 	require.NoError(t, srv.rc.HTTPReverseProxy.Register(vhost.RouteConfig{
 		Domain: "customer.example",
 		CreateConnFn: func(_ string) (net.Conn, error) {
