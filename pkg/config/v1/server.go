@@ -45,9 +45,12 @@ type ServerConfig struct {
 	// requests.
 	VhostHTTPPort int `json:"vhostHTTPPort,omitempty"`
 	// VhostHTTPTLSPort optionally serves the same HTTP routes over terminated TLS.
-	// It uses ProxyBindAddr and the transport certificate. Restrict network access
-	// to trusted ingress. The configured client CA applies to FRP control connections.
+	// It uses ProxyBindAddr. Restrict network access to trusted ingress.
 	VhostHTTPTLSPort int `json:"vhostHTTPTLSPort,omitempty"`
+	// VhostHTTPTLSCertFile and VhostHTTPTLSKeyFile override the transport
+	// certificate on this listener only. Either set both or omit both.
+	VhostHTTPTLSCertFile string `json:"vhostHTTPTLSCertFile,omitempty"`
+	VhostHTTPTLSKeyFile  string `json:"vhostHTTPTLSKeyFile,omitempty"`
 	// VhostHTTPTimeout specifies the response header timeout for the Vhost
 	// HTTP server, in seconds. By default, this value is 60.
 	VhostHTTPTimeout int64 `json:"vhostHTTPTimeout,omitempty"`

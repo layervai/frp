@@ -94,7 +94,13 @@ func (v *ConfigValidator) ValidateServerConfig(c *v1.ServerConfig) (Warning, err
 
 // ValidateVhostHTTPTLS checks the prerequisites for the terminated TLS listener.
 func ValidateVhostHTTPTLS(c *v1.ServerConfig) error {
-	if c.VhostHTTPTLSPort > 0 && (c.VhostHTTPPort == 0 || c.Transport.TLS.CertFile == "" || c.Transport.TLS.KeyFile == "") {
+	hasCert := c.VhostHTTPTLSCertFile != ""
+	hasKey := c.VhostHTTPTLSKeyFile != ""
+	if hasCert != hasKey || (hasCert && c.VhostHTTPTLSPort == 0) {
+		return fmt.Errorf("vhostHTTPTLSCertFile and vhostHTTPTLSKeyFile must be set together with vhostHTTPTLSPort")
+	}
+	hasTransportCert := c.Transport.TLS.CertFile != "" && c.Transport.TLS.KeyFile != ""
+	if c.VhostHTTPTLSPort > 0 && (c.VhostHTTPPort == 0 || (!hasCert && !hasTransportCert)) {
 		return fmt.Errorf("vhostHTTPTLSPort requires vhostHTTPPort and a configured TLS certificate and key")
 	}
 	return nil
