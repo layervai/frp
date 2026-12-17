@@ -52,7 +52,12 @@ func RequireVerifiedTunnel(config *tls.Config, root string) error {
 	root = strings.TrimSpace(root)
 	const begin = "-----BEGIN CERTIFICATE-----"
 	block, rest := pem.Decode([]byte(root))
-	if !strings.HasPrefix(root, begin) || strings.Count(root, begin) != 1 || block == nil || block.Type != "CERTIFICATE" || len(block.Headers) != 0 || len(rest) != 0 {
+	if !strings.HasPrefix(root, begin) ||
+		strings.Count(root, begin) != 1 ||
+		block == nil ||
+		block.Type != "CERTIFICATE" ||
+		len(block.Headers) != 0 ||
+		len(rest) != 0 {
 		return errors.New("expected one verified tunnel root")
 	}
 	ca, err := x509.ParseCertificate(block.Bytes)
@@ -68,7 +73,12 @@ func RequireVerifiedTunnel(config *tls.Config, root string) error {
 	config.CurvePreferences = []tls.CurveID{tls.X25519MLKEM768}
 	previous := config.VerifyConnection
 	config.VerifyConnection = func(s tls.ConnectionState) error {
-		if s.NegotiatedProtocol != verifiedTunnelProtocol || s.CurveID != tls.X25519MLKEM768 || len(s.VerifiedChains) == 0 || len(s.VerifiedChains[0]) != 2 || s.VerifiedChains[0][0].PublicKeyAlgorithm.String() != "ML-DSA" || s.VerifiedChains[0][0].SignatureAlgorithm.String() != "ML-DSA-65" {
+		if s.NegotiatedProtocol != verifiedTunnelProtocol ||
+			s.CurveID != tls.X25519MLKEM768 ||
+			len(s.VerifiedChains) == 0 ||
+			len(s.VerifiedChains[0]) != 2 ||
+			s.VerifiedChains[0][0].PublicKeyAlgorithm.String() != "ML-DSA" ||
+			s.VerifiedChains[0][0].SignatureAlgorithm.String() != "ML-DSA-65" {
 			return errors.New("unexpected verified tunnel handshake")
 		}
 		if previous != nil {
