@@ -22,6 +22,9 @@ import (
 )
 
 type ServerConfig struct {
+	// VerifiedTunnel enables explicit private certificate negotiation on the control listener.
+	VerifiedTunnel bool `json:"verifiedTunnel,omitempty"`
+
 	APIMetadata
 
 	Auth AuthServerConfig `json:"auth,omitempty"`

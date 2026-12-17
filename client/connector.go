@@ -127,6 +127,11 @@ func (c *defaultConnectorImpl) Open() error {
 			tlsConfig.InsecureSkipVerify = false
 		}
 
+		if root := c.cfg.Transport.TLS.VerifiedTunnelCAPEM; root != "" {
+			if err := transport.RequireVerifiedTunnel(tlsConfig, root); err != nil {
+				return err
+			}
+		}
 		conn, err := quic.DialAddr(
 			c.ctx,
 			net.JoinHostPort(c.cfg.ServerAddr, strconv.Itoa(c.cfg.ServerPort)),
@@ -199,7 +204,7 @@ func (c *defaultConnectorImpl) realConnect() (net.Conn, error) {
 	if c.cfg.Transport.Protocol == "wss" {
 		tlsEnable = true
 	}
-	if c.cfg.Transport.TLS.VerifyServerCertificate && !tlsEnable {
+	if (c.cfg.Transport.TLS.VerifyServerCertificate || c.cfg.Transport.TLS.VerifiedTunnelCAPEM != "") && !tlsEnable {
 		return nil, errors.New("server certificate verification requires TLS")
 	}
 	if tlsEnable {
@@ -225,6 +230,11 @@ func (c *defaultConnectorImpl) realConnect() (net.Conn, error) {
 			xl.Debugf("tunnel TLS negotiated: protocol=%s version=%s group=%s server_verified=%t",
 				c.cfg.Transport.Protocol, tls.VersionName(state.Version), state.CurveID, len(state.VerifiedChains) != 0)
 			return nil
+		}
+		if root := c.cfg.Transport.TLS.VerifiedTunnelCAPEM; root != "" {
+			if err := transport.RequireVerifiedTunnel(tlsConfig, root); err != nil {
+				return nil, err
+			}
 		}
 	}
 

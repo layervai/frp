@@ -157,6 +157,14 @@ func NewService(cfg *v1.ServerConfig) (*Service, error) {
 		}
 		vhostTLSCertificates = []tls.Certificate{cert}
 	}
+	if cfg.VerifiedTunnel {
+		if cfg.VhostHTTPTLSCertFile == "" {
+			return nil, errors.New("verified tunnel requires a separate private vhost certificate")
+		}
+		if err := transport.EnableVerifiedTunnel(tlsConfig, vhostTLSCertificates[0]); err != nil {
+			return nil, err
+		}
+	}
 
 	var webServer *httppkg.Server
 	if cfg.WebServer.Port > 0 {

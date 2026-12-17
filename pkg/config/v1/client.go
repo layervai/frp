@@ -166,6 +166,9 @@ func (c *ClientTransportConfig) Complete() {
 }
 
 type TLSClientConfig struct {
+	// VerifiedTunnelCAPEM selects the private tunnel protocol for managed clients.
+	VerifiedTunnelCAPEM string `json:"-"`
+
 	// VerifyServerCertificate requires a trusted certificate and matching server
 	// name. Without trustedCaFile, verification uses the operating system roots.
 	// This option does not disable verification from trustedCaFile.
