@@ -82,6 +82,7 @@ type defaultConnectorImpl struct {
 	ctx context.Context
 	cfg *v1.ClientCommonConfig
 
+	dialTCP    func(context.Context, string) (net.Conn, error)
 	muxSession *fmux.Session
 	quicConn   *quic.Conn
 	closeOnce  sync.Once
@@ -92,6 +93,15 @@ func NewConnector(ctx context.Context, cfg *v1.ClientCommonConfig) Connector {
 		ctx: ctx,
 		cfg: cfg,
 	}
+}
+
+// NewConnectorWithTCPDialer lets a caller manage direct TCP sockets.
+// The dialer owns DNS and keepalive. Explicit source bindings, proxies
+// and other transports continue to use the configured dialer.
+func NewConnectorWithTCPDialer(ctx context.Context, cfg *v1.ClientCommonConfig,
+	dial func(context.Context, string) (net.Conn, error),
+) Connector {
+	return &defaultConnectorImpl{ctx: ctx, cfg: cfg, dialTCP: dial}
 }
 
 // Open opens an underlying connection to the server.
@@ -245,6 +255,31 @@ func (c *defaultConnectorImpl) realConnect() (net.Conn, error) {
 	}
 	dialOptions := []libnet.DialOption{}
 	protocol := c.cfg.Transport.Protocol
+	if c.dialTCP != nil && protocol == "tcp" && c.cfg.Transport.ProxyURL == "" && c.cfg.Transport.ConnectServerLocalIP == "" {
+		target := net.JoinHostPort(c.cfg.ServerAddr, strconv.Itoa(c.cfg.ServerPort))
+		ctx := c.ctx
+		if seconds := c.cfg.Transport.DialServerTimeout; seconds > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, time.Duration(seconds)*time.Second)
+			defer cancel()
+		}
+		conn, err := c.dialTCP(ctx, target)
+		if err != nil {
+			return nil, err
+		}
+		if conn == nil {
+			return nil, errors.New("direct TCP dialer returned a nil connection")
+		}
+		if tlsConfig == nil {
+			return conn, nil
+		}
+		header := netpkg.DialHookCustomTLSHeadByte(true, lo.FromPtr(c.cfg.Transport.TLS.DisableCustomTLSFirstByte))
+		if _, _, err := header(c.ctx, conn, target); err != nil {
+			_ = conn.Close()
+			return nil, err
+		}
+		return tls.Client(conn, tlsConfig), nil
+	}
 	switch protocol {
 	case "websocket":
 		protocol = "tcp"

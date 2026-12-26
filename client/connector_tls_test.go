@@ -37,42 +37,55 @@ func TestConnectorCertificateVerification(t *testing.T) {
 	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct {
-		name, ca, serverName string
-		verify, wantError    bool
-	}{
-		{"legacy", "", "example.com", false, false},
-		{"system roots reject unknown issuer", "", "example.com", true, true},
-		{"custom root", ca, "example.com", true, false},
-		{"wrong name", ca, "wrong.example", true, true},
-		{"custom root always verifies", ca, "wrong.example", false, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			output := captureTunnelTLSLog(t)
-			cfg := &v1.ClientCommonConfig{ServerAddr: host}
-			cfg.ServerPort, _ = strconv.Atoi(port)
-			if err := cfg.Complete(); err != nil {
-				t.Fatal(err)
-			}
-			cfg.Transport.TLS.VerifyServerCertificate = tc.verify
-			cfg.Transport.TLS.TrustedCaFile = tc.ca
-			cfg.Transport.TLS.ServerName = tc.serverName
-			conn, err := (&defaultConnectorImpl{ctx: context.Background(), cfg: cfg}).realConnect()
-			if conn != nil {
-				if err == nil {
-					_, err = conn.Write([]byte("GET / HTTP/1.0\r\n\r\n"))
+	for _, custom := range []bool{false, true} {
+		for _, tc := range []struct {
+			name, ca, serverName string
+			verify, wantError    bool
+		}{
+			{"legacy", "", "example.com", false, false},
+			{"system roots reject unknown issuer", "", "example.com", true, true},
+			{"custom root", ca, "example.com", true, false},
+			{"wrong name", ca, "wrong.example", true, true},
+			{"custom root always verifies", ca, "wrong.example", false, true},
+		} {
+			t.Run(tc.name+"/dialer="+strconv.FormatBool(custom), func(t *testing.T) {
+				output := captureTunnelTLSLog(t)
+				cfg := &v1.ClientCommonConfig{ServerAddr: host}
+				cfg.ServerPort, _ = strconv.Atoi(port)
+				if err := cfg.Complete(); err != nil {
+					t.Fatal(err)
 				}
-				conn.Close()
-			}
-			if (err != nil) != tc.wantError {
-				t.Fatalf("connection error = %v, want error %v", err, tc.wantError)
-			}
-			negotiated := strings.Contains(output.String(), "group=X25519MLKEM768")
-			verified := strings.Contains(output.String(), "server_verified=true")
-			if negotiated == tc.wantError || verified != (tc.ca != "" && !tc.wantError) {
-				t.Fatalf("unexpected TLS negotiation log: %s", output.String())
-			}
-		})
+				cfg.Transport.TLS.VerifyServerCertificate = tc.verify
+				cfg.Transport.TLS.TrustedCaFile = tc.ca
+				cfg.Transport.TLS.ServerName = tc.serverName
+				connector := &defaultConnectorImpl{ctx: context.Background(), cfg: cfg}
+				called := false
+				if custom {
+					connector.dialTCP = func(ctx context.Context, target string) (net.Conn, error) {
+						called = true
+						return (&net.Dialer{}).DialContext(ctx, "tcp", target)
+					}
+				}
+				conn, err := connector.realConnect()
+				if called != custom {
+					t.Fatal("unexpected TCP dialer")
+				}
+				if conn != nil {
+					if err == nil {
+						_, err = conn.Write([]byte("GET / HTTP/1.0\r\n\r\n"))
+					}
+					conn.Close()
+				}
+				if (err != nil) != tc.wantError {
+					t.Fatalf("connection error = %v, want error %v", err, tc.wantError)
+				}
+				negotiated := strings.Contains(output.String(), "group=X25519MLKEM768")
+				verified := strings.Contains(output.String(), "server_verified=true")
+				if negotiated == tc.wantError || verified != (tc.ca != "" && !tc.wantError) {
+					t.Fatalf("unexpected TLS negotiation log: %s", output.String())
+				}
+			})
+		}
 	}
 }
 
@@ -153,5 +166,22 @@ func TestCertificateVerificationRejectsPlaintext(t *testing.T) {
 	}
 	if _, err := (&defaultConnectorImpl{ctx: t.Context(), cfg: cfg}).realConnect(); err == nil || !strings.Contains(err.Error(), "requires TLS") {
 		t.Fatalf("plaintext error = %v, want TLS requirement", err)
+	}
+}
+
+func TestDirectDialerTimeoutAndNilConnection(t *testing.T) {
+	cfg := &v1.ClientCommonConfig{ServerAddr: "example.com"}
+	cfg.Transport.Protocol = "tcp"
+	cfg.Transport.DialServerTimeout = 5
+	called := false
+	c := NewConnectorWithTCPDialer(t.Context(), cfg, func(ctx context.Context, _ string) (net.Conn, error) {
+		called = true
+		if _, ok := ctx.Deadline(); !ok {
+			t.Fatal("missing deadline")
+		}
+		return nil, nil
+	})
+	if _, err := c.Connect(); err == nil || !called {
+		t.Fatal("expected dialer error")
 	}
 }
