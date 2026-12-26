@@ -87,7 +87,6 @@ func TestConnectorCertificateVerification(t *testing.T) {
 			})
 		}
 	}
-
 }
 
 func TestQUICCertificateVerification(t *testing.T) {
@@ -167,5 +166,22 @@ func TestCertificateVerificationRejectsPlaintext(t *testing.T) {
 	}
 	if _, err := (&defaultConnectorImpl{ctx: t.Context(), cfg: cfg}).realConnect(); err == nil || !strings.Contains(err.Error(), "requires TLS") {
 		t.Fatalf("plaintext error = %v, want TLS requirement", err)
+	}
+}
+
+func TestDirectDialerTimeoutAndNilConnection(t *testing.T) {
+	cfg := &v1.ClientCommonConfig{ServerAddr: "example.com"}
+	cfg.Transport.Protocol = "tcp"
+	cfg.Transport.DialServerTimeout = 5
+	called := false
+	c := NewConnectorWithTCPDialer(t.Context(), cfg, func(ctx context.Context, _ string) (net.Conn, error) {
+		called = true
+		if _, ok := ctx.Deadline(); !ok {
+			t.Fatal("missing deadline")
+		}
+		return nil, nil
+	})
+	if _, err := c.Connect(); err == nil || !called {
+		t.Fatal("expected dialer error")
 	}
 }

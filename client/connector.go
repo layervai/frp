@@ -96,7 +96,7 @@ func NewConnector(ctx context.Context, cfg *v1.ClientCommonConfig) Connector {
 }
 
 // NewConnectorWithTCPDialer lets a caller manage direct TCP sockets.
-// The dialer owns timeout and keepalive. Explicit source bindings, proxies
+// The dialer owns DNS and keepalive. Explicit source bindings, proxies
 // and other transports continue to use the configured dialer.
 func NewConnectorWithTCPDialer(ctx context.Context, cfg *v1.ClientCommonConfig,
 	dial func(context.Context, string) (net.Conn, error),
@@ -257,9 +257,18 @@ func (c *defaultConnectorImpl) realConnect() (net.Conn, error) {
 	protocol := c.cfg.Transport.Protocol
 	if c.dialTCP != nil && protocol == "tcp" && c.cfg.Transport.ProxyURL == "" && c.cfg.Transport.ConnectServerLocalIP == "" {
 		target := net.JoinHostPort(c.cfg.ServerAddr, strconv.Itoa(c.cfg.ServerPort))
-		conn, err := c.dialTCP(c.ctx, target)
+		ctx := c.ctx
+		if seconds := c.cfg.Transport.DialServerTimeout; seconds > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, time.Duration(seconds)*time.Second)
+			defer cancel()
+		}
+		conn, err := c.dialTCP(ctx, target)
 		if err != nil {
 			return nil, err
+		}
+		if conn == nil {
+			return nil, errors.New("direct TCP dialer returned a nil connection")
 		}
 		if tlsConfig == nil {
 			return conn, nil
