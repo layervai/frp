@@ -1,7 +1,11 @@
 {
   "name": "frp-web",
   "private": true,
-  "workspaces": ["shared", "frpc", "frps"],
+  "workspaces": [
+    "shared",
+    "frpc",
+    "frps"
+  ],
   "scripts": {
     "test:unit": "vitest run",
     "test:unit:watch": "vitest"
@@ -9,7 +13,11 @@
   "devDependencies": {
     "@vue/test-utils": "2.4.11",
     "jsdom": "29.1.1",
-    "vitest": "4.1.10",
+    "vitest": "4.1.12",
     "vue": "^3.5.40"
+  },
+  "overrides": {
+    "minimatch@9": "11.0.12",
+    "minimatch@10": "11.0.12"
   }
 }
