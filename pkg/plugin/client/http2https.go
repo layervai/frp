@@ -17,12 +17,15 @@
 package client
 
 import (
+	"crypto/tls"
 	"fmt"
 	"net/http"
 	"net/http/httputil"
+	"sync"
 
 	v1 "github.com/fatedier/frp/pkg/config/v1"
 	"github.com/fatedier/frp/pkg/transport"
+	"github.com/fatedier/frp/pkg/util/log"
 )
 
 func init() {
@@ -61,6 +64,15 @@ func NewHTTP2HTTPSPlugin(_ PluginContext, options v1.ClientPluginOptions) (Plugi
 		},
 		tr,
 	)
+	if !tlsConfig.InsecureSkipVerify {
+		rp.ModifyResponse = observeOriginTLS(func(hybrid bool) {
+			if hybrid {
+				log.Infof("HTTPS origin negotiated hybrid ML-KEM")
+			} else {
+				log.Warnf("HTTPS origin negotiated classical key exchange")
+			}
+		})
+	}
 	p.httpBridgePlugin = newHTTPBridgePluginServer(rp, false)
 
 	return p, nil
@@ -68,4 +80,22 @@ func NewHTTP2HTTPSPlugin(_ PluginContext, options v1.ClientPluginOptions) (Plugi
 
 func (p *HTTP2HTTPSPlugin) Name() string {
 	return v1.PluginHTTP2HTTPS
+}
+
+// Report each profile at most once per proxy, after a verified TLS response.
+// Never log a proxy name, SNI, address, request or certificate.
+func observeOriginTLS(report func(bool)) func(*http.Response) error {
+	var hybrid, classical sync.Once
+	return func(response *http.Response) error {
+		state := response.TLS
+		if state == nil || !state.HandshakeComplete || len(state.VerifiedChains) == 0 {
+			return nil
+		}
+		if state.Version == tls.VersionTLS13 && state.CurveID == tls.X25519MLKEM768 {
+			hybrid.Do(func() { report(true) })
+		} else {
+			classical.Do(func() { report(false) })
+		}
+		return nil
+	}
 }
