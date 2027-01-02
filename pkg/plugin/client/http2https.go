@@ -17,12 +17,15 @@
 package client
 
 import (
+	"crypto/tls"
 	"fmt"
 	"net/http"
 	"net/http/httputil"
+	"sync/atomic"
 
 	v1 "github.com/fatedier/frp/pkg/config/v1"
 	"github.com/fatedier/frp/pkg/transport"
+	"github.com/fatedier/frp/pkg/util/log"
 )
 
 func init() {
@@ -49,6 +52,15 @@ func NewHTTP2HTTPSPlugin(_ PluginContext, options v1.ClientPluginOptions) (Plugi
 	if opts.VerifyServerCertificate || opts.ServerName != "" {
 		tlsConfig.InsecureSkipVerify = false
 	}
+	if !tlsConfig.InsecureSkipVerify {
+		observeOriginTLS(tlsConfig, func(hybrid bool) {
+			if hybrid {
+				log.Infof("HTTPS origin negotiated hybrid ML-KEM")
+			} else {
+				log.Warnf("HTTPS origin negotiated classical key exchange")
+			}
+		})
+	}
 	tr := &http.Transport{TLSClientConfig: tlsConfig}
 
 	rp := newHTTPBridgeReverseProxy(
@@ -68,4 +80,26 @@ func NewHTTP2HTTPSPlugin(_ PluginContext, options v1.ClientPluginOptions) (Plugi
 
 func (p *HTTP2HTTPSPlugin) Name() string {
 	return v1.PluginHTTP2HTTPS
+}
+
+// Report only the first verified connection and profile changes per transport.
+// Never log the SNI, address, request or certificate.
+func observeOriginTLS(config *tls.Config, report func(bool)) {
+	var last atomic.Uint32
+	previous := config.VerifyConnection
+	config.VerifyConnection = func(state tls.ConnectionState) error {
+		if previous != nil {
+			if err := previous(state); err != nil {
+				return err
+			}
+		}
+		profile := uint32(1)
+		if state.Version == tls.VersionTLS13 && state.CurveID == tls.X25519MLKEM768 {
+			profile = 2
+		}
+		if last.Swap(profile) != profile {
+			report(profile == 2)
+		}
+		return nil
+	}
 }
