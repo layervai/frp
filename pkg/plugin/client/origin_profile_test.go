@@ -4,30 +4,32 @@ package client
 
 import (
 	"crypto/tls"
-	"errors"
+	"crypto/x509"
+	"net/http"
 	"slices"
 	"testing"
 )
 
-func TestVerifiedOriginChanges(t *testing.T) {
+func TestVerifiedOriginProfiles(t *testing.T) {
 	var got []bool
-	denied := errors.New("denied")
-	c := &tls.Config{MinVersion: tls.VersionTLS12, VerifyConnection: func(s tls.ConnectionState) error {
-		if s.ServerName == "bad.example" {
-			return denied
-		}
-		return nil
-	}}
-	observeOriginTLS(c, func(h bool) { got = append(got, h) })
-	if c.VerifyConnection(tls.ConnectionState{ServerName: "bad.example"}) != denied {
-		t.Fatal("lost trust check")
+	observe := observeOriginTLS(func(h bool) { got = append(got, h) })
+	state := &tls.ConnectionState{Version: tls.VersionTLS13}
+	response := &http.Response{TLS: state}
+	if err := observe(response); err != nil {
+		t.Fatal(err)
 	}
+	state.VerifiedChains = [][]*x509.Certificate{{{}}}
+	if err := observe(response); err != nil {
+		t.Fatal(err)
+	}
+	state.HandshakeComplete = true
 	for _, group := range []tls.CurveID{tls.X25519MLKEM768, tls.X25519MLKEM768, tls.X25519, tls.X25519, tls.X25519MLKEM768} {
-		if err := c.VerifyConnection(tls.ConnectionState{Version: tls.VersionTLS13, CurveID: group}); err != nil {
+		state.CurveID = group
+		if err := observe(response); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if !slices.Equal(got, []bool{true, false, true}) {
+	if !slices.Equal(got, []bool{true, false}) {
 		t.Fatal(got)
 	}
 }
